@@ -1,0 +1,39 @@
+[Unit]
+Description=Node1 live minute BTC/USD reference (final minutes only): fetch, compute, load
+Documentation=file:///opt/node1/docs/DEVELOPMENT_STATUS.md
+After=postgresql@18-main.service network-online.target
+Wants=network-online.target
+Requires=postgresql@18-main.service
+
+[Service]
+Type=oneshot
+# Not node1-collectors.slice: that slice's memory limit is shared with the Binance collectors.
+Slice=node1-batch.slice
+User=node1
+Group=node1
+WorkingDirectory=/opt/node1
+EnvironmentFile=/opt/node1/.env
+Environment=PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
+LogsDirectory=node1
+LogsDirectoryMode=0755
+# 1. Files: venue day files + append-only live month files (Binance read from the DB, read only).
+ExecStart=/opt/node1/.venv/bin/python -m scripts.minute_reference_live \
+    --out /data/lake/curated/minute_reference/live
+# 2. Database: INSERT the new final minutes as role node1 (insert-only, migration 0016).
+ExecStart=/opt/node1/.venv/bin/python -m scripts.import_minute_reference \
+    --target-db node1 --confirm-production --newest-months-only \
+    --root /data/lake/curated/minute_reference/live --version live
+TimeoutStartSec=10min
+Nice=10
+MemoryMax=2G
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/data/lake/raw /data/lake/curated/minute_reference
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
